@@ -27,7 +27,11 @@
 #   3. (Re)generates a minimal init.el in that profile that bootstraps
 #      package.el (GNU ELPA + MELPA), installs knayawp from this checkout,
 #      requires it, and enables knayawp-mode.  Regenerated on every run so a
-#      re-run always picks up the latest checkout path / template.
+#      re-run always picks up the latest checkout path / template.  The
+#      install symlinks the ELPA entry to the live checkout, and the init.el
+#      sets `load-prefer-newer' so edited knayawp.el wins over the one-time
+#      (possibly stale) knayawp.elc — a daemon (re)start reflects live
+#      working-tree edits.
 #   4. Starts a NAMED daemon:
 #        emacs -q --init-directory=<profile> -l <profile>/init.el \
 #              --daemon=knayawp-<project>
@@ -139,6 +143,14 @@ cat > "${profile_dir}/init.el" <<EOF
 ;; collide (complements the per-daemon --daemon=NAME identity; see ADR-006).
 (setq server-socket-dir "${socket_dir}")
 
+;; package-vc-install-from-checkout SYMLINKS the ELPA entry to the live
+;; checkout and byte-compiles it in place exactly once.  On a daemon restart
+;; after editing knayawp.el, that one-time knayawp.elc is stale.  With
+;; load-prefer-newer t, Emacs loads the newer knayawp.el over the stale .elc,
+;; so live working-tree edits take effect on (re)start without forcing a
+;; recompile every launch.
+(setq load-prefer-newer t)
+
 ;; Bootstrap package.el with GNU ELPA + MELPA so knayawp's dependencies
 ;; (magit and the terminal backend) can install on first run.
 (require 'package)
@@ -151,6 +163,10 @@ cat > "${profile_dir}/init.el" <<EOF
 
 ;; Install knayawp from THIS checkout through real package machinery.
 ;; Idempotent: a no-op once the package is registered in this profile.
+;; package-vc-install-from-checkout symlinks the ELPA entry to the live
+;; checkout, so live working-tree edits ARE visible here; the only stale
+;; artifact is the one-time knayawp.elc, which load-prefer-newer (above)
+;; bypasses in favour of the edited knayawp.el.
 (unless (package-installed-p 'knayawp)
   (package-vc-install-from-checkout "${REPO_ROOT}" "knayawp"))
 

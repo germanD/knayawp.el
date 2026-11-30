@@ -1,4 +1,8 @@
 .tmp/
 *.elc
+# package-vc artifacts written into the repo root by test/run-dogfood.sh's
+# symlink install (*.elc already covers knayawp.elc).
+/knayawp-autoloads.el
+/knayawp-pkg.el
 .claude/settings.local.json
 .claude/worktrees/
