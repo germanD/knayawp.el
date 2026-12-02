@@ -269,8 +269,8 @@ Resolved design decisions:
 ### v0.1.7 — Packaging & Dogfooding
 
 - [x] bug: per-project Emacs server identity — replace global knayawp--editor-server-name constant — #186
-- [ ] infra: per-project dogfood launcher (isolated profile + named daemon) — #187
-- [ ] docs: README installation section (package-vc primary, use-package :vc, from-source, MELPA future) — #188
+- [x] infra: per-project dogfood launcher (isolated profile + named daemon) — #187
+- [x] docs: README installation section (package-vc primary, use-package :vc, from-source, MELPA future) — #188
 
 ---
 
