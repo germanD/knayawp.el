@@ -50,12 +50,17 @@
 #      new frame instead of starting a second daemon — the workspace survives
 #      a disconnected client frame and is reattachable.
 #
-# NETWORK: the FIRST run for a given project installs knayawp's deps
-# (magit and the terminal backend) from GNU ELPA / MELPA, so it needs
-# network access once.  This is intentional — it exercises the real
-# end-user install path.  Subsequent runs reuse the profile's elpa/ and
-# are offline.  If vterm's native compilation is a concern on your box,
-# set KNAYAWP_TERMINAL_BACKEND=eat (pure elisp, no C toolchain needed).
+# NETWORK: the FIRST run for a given project installs knayawp's declared
+# deps (magit) AND the selected terminal backend (vterm or eat) from GNU
+# ELPA / MELPA, so it needs network access once.  The backend is a SOFT
+# runtime dependency of knayawp — it is selected by knayawp-terminal-backend
+# and is NOT part of knayawp's declared Package-Requires, so the profile
+# installs it explicitly (otherwise knayawp-layout-setup errors with
+# "Package vterm is not installed").  This is intentional — it exercises the
+# real end-user install path.  Subsequent runs reuse the profile's elpa/ and
+# are offline.  vterm (the default) needs a C toolchain (cmake + libvterm) to
+# build; if that is a concern on your box, set KNAYAWP_TERMINAL_BACKEND=eat
+# (pure elisp, no C toolchain needed).
 
 set -euo pipefail
 
@@ -151,8 +156,8 @@ cat > "${profile_dir}/init.el" <<EOF
 ;; recompile every launch.
 (setq load-prefer-newer t)
 
-;; Bootstrap package.el with GNU ELPA + MELPA so knayawp's dependencies
-;; (magit and the terminal backend) can install on first run.
+;; Bootstrap package.el with GNU ELPA + MELPA so knayawp's declared deps
+;; (magit) and the selected terminal backend can install on first run.
 (require 'package)
 (setq package-archives
       '(("gnu"   . "https://elpa.gnu.org/packages/")
@@ -169,6 +174,18 @@ cat > "${profile_dir}/init.el" <<EOF
 ;; bypasses in favour of the edited knayawp.el.
 (unless (package-installed-p 'knayawp)
   (package-vc-install-from-checkout "${REPO_ROOT}" "knayawp"))
+
+;; The terminal backend is NOT a declared knayawp dependency; install the
+;; selected one into this profile (vterm needs a C toolchain — see header).
+;; The archives were refreshed above, so the backend is findable now.  This
+;; must run before any layout is built, or knayawp-layout-setup errors with
+;; "Package <backend> is not installed".
+(unless (package-installed-p '${terminal_backend})
+  (condition-case err
+      (package-install '${terminal_backend})
+    (error
+     (message "knayawp-dogfood: failed to install backend \`%s' (%S).  If it is vterm and your box lacks cmake/libvterm, re-run with KNAYAWP_TERMINAL_BACKEND=eat."
+              '${terminal_backend} err))))
 
 (require 'knayawp)
 ;; Belt-and-suspenders for the non-daemon path (ADR-006): harmless under the
