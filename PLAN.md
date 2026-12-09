@@ -272,6 +272,7 @@ Resolved design decisions:
 - [x] infra: per-project dogfood launcher (isolated profile + named daemon) — #187
 - [x] docs: README installation section (package-vc primary, use-package :vc, from-source, MELPA future) — #188
 - [ ] infra: run-dogfood.sh — pass through KNAYAWP_KEYMAP_STYLE to the dogfood profile — #193
+- [ ] bug: run-dogfood.sh profile omits the terminal backend (layout-setup fails) — #194
 
 ---
 
