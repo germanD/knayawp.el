@@ -271,6 +271,7 @@ Resolved design decisions:
 - [x] bug: per-project Emacs server identity — replace global knayawp--editor-server-name constant — #186
 - [x] infra: per-project dogfood launcher (isolated profile + named daemon) — #187
 - [x] docs: README installation section (package-vc primary, use-package :vc, from-source, MELPA future) — #188
+- [ ] infra: run-dogfood.sh — pass through KNAYAWP_KEYMAP_STYLE to the dogfood profile — #193
 
 ---
 
