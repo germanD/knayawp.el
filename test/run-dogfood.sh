@@ -12,6 +12,16 @@
 #   ./test/run-dogfood.sh -nw PROJECT_PATH        # terminal frame
 #   ./test/run-dogfood.sh --no-layout PROJECT_PATH  # skip knayawp-layout-setup
 #
+# Environment:
+#   KNAYAWP_TERMINAL_BACKEND  Terminal backend: vterm (default) or eat.
+#   KNAYAWP_KEYMAP_STYLE      Command-map keybinding style bound to C-c k:
+#                             default (1/2/3, n/p), tmux (arrow keys), or
+#                             byobu (shift-arrow keys).  The byobu style suits
+#                             terminal (-nw) sessions where numbered keys clash
+#                             with a surrounding multiplexer, e.g.:
+#                               KNAYAWP_KEYMAP_STYLE=byobu ./test/run-dogfood.sh -nw /path/to/project
+#   KNAYAWP_DOGFOOD_HOME      Parent dir for per-project profile directories.
+#
 # What it does (implements the "Dogfooding model — per-project isolated
 # daemon" section of kb/spec.md; aligns with ADR-006):
 #   1. Derives a sanitized <project> slug from PROJECT_PATH's basename and
@@ -131,6 +141,18 @@ mkdir -p "$profile_dir" "$socket_dir"
 chmod 700 "$socket_dir"
 
 terminal_backend="${KNAYAWP_TERMINAL_BACKEND:-vterm}"
+keymap_style="${KNAYAWP_KEYMAP_STYLE:-default}"
+
+# The vterm native module (vterm-module.so) is compiled on first use.  Under a
+# headless daemon the "Compile it now? (y or no)" prompt has no frame to answer
+# it and wedges the daemon, so force a silent compile.  The var must be set
+# BEFORE vterm is first used (knayawp loads vterm lazily when building a
+# terminal), i.e. before (knayawp-mode 1) / any layout.  It only applies to the
+# vterm backend, so emit it only for vterm profiles (dead var under eat).
+vterm_compile_form=""
+if [[ "$terminal_backend" == "vterm" ]]; then
+  vterm_compile_form="(setq vterm-always-compile-module t)"
+fi
 
 # --- Generate the minimal profile init.el ---------------------------------
 # Regenerated on every run so re-running always reflects the latest checkout
@@ -155,6 +177,12 @@ cat > "${profile_dir}/init.el" <<EOF
 ;; so live working-tree edits take effect on (re)start without forcing a
 ;; recompile every launch.
 (setq load-prefer-newer t)
+
+;; This is a headless daemon with no frame between client attaches, so any
+;; modal prompt (y-or-n-p / yes-or-no-p) would wedge it with nobody to answer.
+;; Closing a frame that still has live vterm/Claude processes normally raises
+;; "Active processes exist; kill them?" -- silence it so a detach never blocks.
+(setq confirm-kill-processes nil)
 
 ;; Bootstrap package.el with GNU ELPA + MELPA so knayawp's declared deps
 ;; (magit) and the selected terminal backend can install on first run.
@@ -192,6 +220,24 @@ cat > "${profile_dir}/init.el" <<EOF
 ;; daemon model, where branch 1 reuses the daemon's own --daemon=NAME server.
 (setq knayawp-editor-server-name "${server_name}")
 (setq knayawp-terminal-backend '${terminal_backend})
+
+;; Force a silent vterm module compile on first use (vterm backend only; see
+;; the shell comment above vterm_compile_form).  Omitted entirely under eat.
+${vterm_compile_form}
+
+;; Select the command-map keybinding style via customize-set-variable so the
+;; defcustom's :set form fires and rebuilds knayawp-command-map in place for the
+;; chosen style.  A plain setq would bypass :set and leave the map on the old
+;; style.  Apply the style BEFORE binding the map below so the bound prefix
+;; reflects it (the map is a defvar mutated in place, so order is belt-and-
+;; suspenders, but keep it explicit).
+(customize-set-variable 'knayawp-keymap-style '${keymap_style})
+
+;; knayawp never self-binds C-c <letter> (property P6), so a dogfood session
+;; has no prefix until we install one.  Bind the suggested C-c k prefix to the
+;; (now style-correct) command map so C-c k ... works out of the box.
+(global-set-key (kbd "C-c k") knayawp-command-map)
+
 (knayawp-mode 1)
 
 (provide 'init)
@@ -205,10 +251,24 @@ EOF
 socket_path="${socket_dir}/${server_name}"
 
 # --- Start daemon (if not already running) + attach a frame ---------------
-# Probe for a live daemon via its socket path.  --eval against a live server
-# returns 0; a missing socket makes emacsclient exit non-zero.
-if emacsclient -s "$socket_path" --eval 't' >/dev/null 2>&1; then
+# Probe for a live daemon via its socket path, distinguishing three outcomes by
+# emacsclient's exit code under a `timeout' wrapper:
+#   0   -> responsive daemon            -> attach a new frame (reuse).
+#   124 -> timeout fired (timeout(1))   -> an alive-but-WEDGED daemon (a modal
+#          prompt froze it with no frame to answer); a bare emacsclient would
+#          hang forever here and swallow its "Server not responding" message, so
+#          surface it with an actionable kill hint and bail.
+#   other non-zero -> socket absent/dead (connection refused, fails fast)
+#                                       -> start the daemon.
+# `timeout' is coreutils; present on the target Linux box.  `|| probe_rc=$?'
+# keeps this safe under `set -e'.
+probe_rc=0
+timeout 10 emacsclient -s "$socket_path" --eval 't' >/dev/null 2>&1 || probe_rc=$?
+if [ "$probe_rc" -eq 0 ]; then
   echo "run-dogfood.sh: daemon '$server_name' already running — attaching a new frame"
+elif [ "$probe_rc" -eq 124 ]; then
+  echo "run-dogfood.sh: daemon '$server_name' is not responding (wedged); kill it with: pkill -f 'daemon=$server_name'" >&2
+  exit 1
 else
   echo "run-dogfood.sh: starting daemon '$server_name' (profile: $profile_dir)"
   echo "run-dogfood.sh: first run installs deps from ELPA/MELPA — needs network"
