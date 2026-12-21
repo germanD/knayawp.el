@@ -1,6 +1,6 @@
 ---
 title: knayawp.el Product Specification
-last-updated: 2026-11-10
+last-updated: 2026-12-21
 status: draft
 ---
 
@@ -448,9 +448,11 @@ same way an end user would. This provides:
 - **End-user fidelity:** knayawp loads via `package-vc-install-from-checkout` (real
   package machinery) rather than a bare `load`, so autoloads and byte-compilation are
   exercised exactly as they would be for an end user.
-- **Reattachability:** `emacs --daemon=knayawp-<project>` starts a named daemon. After
-  disconnecting (`C-x C-c` in the client frame), the workspace survives and
-  `emacsclient -c -s knayawp-<project>` reattaches to it.
+- **Reattachability:** `emacs -q --init-directory=<profile> -l <profile>/init.el --daemon=knayawp-<project>`
+  starts a named daemon. After disconnecting (`C-x C-c` in the client frame), the
+  workspace survives and `emacsclient -s <profile>/server/knayawp-<project> -c`
+  reattaches to it (addressing by the profile socket path, since the profile sets its
+  own `server-socket-dir`).
 - **No cross-instance cross-talk:** separate `server-socket-dir` per profile prevents
   socket collisions; the per-project server name (see below) prevents `emacsclient`
   routing errors between instances.
@@ -459,6 +461,9 @@ same way an end user would. This provides:
 
 ```elisp
 ;; ~/.emacs.d/profiles/myproject/init.el
+;; Isolate the per-profile server socket so concurrent project daemons do not
+;; collide and so emacsclient can address this daemon by its socket path.
+(setq server-socket-dir "~/.emacs.d/profiles/myproject/server")
 ;; Install knayawp from the local checkout, then configure it.
 (package-vc-install-from-checkout "/path/to/knayawp.el" "knayawp")
 (require 'knayawp)
@@ -466,16 +471,28 @@ same way an end user would. This provides:
 (knayawp-mode 1)
 ```
 
+The `server-socket-dir` setq is required for the socket-path attach form shown in the
+Launch pattern; without it the daemon's socket lives in the default location shared by
+all Emacs instances.
+
 **Launch pattern:**
 
 ```bash
-# Start the daemon (once per project, survives terminal close)
-emacs --init-directory=~/.emacs.d/profiles/myproject \
+# Start the daemon (once per project, survives terminal close).
+# -q suppresses the personal ~/.emacs / ~/.emacs.d/init.el, which Emacs would
+# otherwise load BEFORE the profile init.el even when --init-directory is set,
+# causing personal config to bleed in.  -l then loads the profile init.el
+# explicitly, enforcing the isolation --init-directory alone cannot guarantee.
+emacs -q --init-directory=~/.emacs.d/profiles/myproject \
+      -l ~/.emacs.d/profiles/myproject/init.el \
       --daemon=knayawp-myproject
 
-# Attach a frame
-emacsclient -c -s knayawp-myproject \
-            --eval '(knayawp-layout-setup)'
+# Attach a frame.
+# The profile init.el sets server-socket-dir to a per-profile directory, so
+# the socket lives at a profile-specific path rather than the default location.
+# emacsclient -s accepts an absolute socket path, so address by path not name.
+emacsclient -s ~/.emacs.d/profiles/myproject/server/knayawp-myproject \
+            -c --eval '(knayawp-layout-setup)'
 ```
 
 This dogfooding model is a stepping stone until the built-in project-switching feature
