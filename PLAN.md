@@ -274,6 +274,7 @@ Resolved design decisions:
 - [ ] infra: run-dogfood.sh — pass through KNAYAWP_KEYMAP_STYLE to the dogfood profile — #193
 - [ ] bug: run-dogfood.sh profile omits the terminal backend (layout-setup fails) — #194
 - [ ] hardening: dogfood daemon wedges on headless prompts; launcher probe has no timeout — #196
+- [ ] kb: dogfood launch pattern in spec.md omits -q -l (breaks isolation) — #198
 
 ---
 
